@@ -11,6 +11,15 @@ Public Class FrmUpdate
 #Region "Fields"
     Private ReadOnly _wc As New WebClient()
     Private _downloadSucceeded As Boolean
+    Private _lastProgress As Date
+    Private Const STALL_SECONDS As Integer = 60
+#End Region
+
+#Region "Properties"
+    ''' <summary>
+    ''' Bản cập nhật cần tải (URL và SHA-256), do ChkUpd gán trước khi ShowDialog.
+    ''' </summary>
+    Friend Property Pending As UpdateInfo
 #End Region
 
 #Region "Overridden"
@@ -48,14 +57,19 @@ Public Class FrmUpdate
     ''' </summary>
     Private Sub FrmUpdate_Shown(sender As Object, e As EventArgs) Handles MyBase.Shown
         FIFrm()
+        If Pending Is Nothing Then
+            Close()
+            Return
+        End If
         CrtDirAdv(FRNT_PATH)
         DelFileAdv(FILE_SETUP_ADR)
         AddHandler _wc.DownloadProgressChanged, AddressOf Upd_DownloadProgressChanged
         AddHandler _wc.DownloadFileCompleted, AddressOf Upd_DownloadFileCompleted
 
         Try
-            Dim setupUrl As String = _wc.DownloadString(My.Resources.link_app)
-            _wc.DownloadFileAsync(New Uri(setupUrl), FILE_SETUP_ADR)
+            _lastProgress = Now
+            tmrMain.StrtAdv()
+            _wc.DownloadFileAsync(Pending.Url, FILE_SETUP_ADR)
         Catch ex As Exception
             ErrSty($"{vbCrLf}Không thể tải bản cập nhật: {ex.Message}{vbCrLf}")
             Close()
@@ -66,6 +80,11 @@ Public Class FrmUpdate
     ''' Cập nhật dung lượng, phần trăm và thanh tiến độ khi WebClient báo tiến trình tải.
     ''' </summary>
     Private Sub Upd_DownloadProgressChanged(sender As Object, e As DownloadProgressChangedEventArgs)
+        _lastProgress = Now
+        If e.TotalBytesToReceive <= 0 Then
+            lblCapacity.Text = String.Format("{0} MB", (e.BytesReceived / 1024D / 1024D).ToString("0.00"))
+            Return
+        End If
         lblCapacity.Text = String.Format("{0} MB / {1} MB", (e.BytesReceived / 1024D / 1024D).ToString("0.00"), (e.TotalBytesToReceive / 1024D / 1024D).ToString("0.00"))
         lblPercent.Text = $"{e.ProgressPercentage}%"
 
@@ -81,6 +100,9 @@ Public Class FrmUpdate
             ErrSty($"{vbCrLf}Quá trình tải bản cập nhật đã bị hủy.{vbCrLf}")
         ElseIf e.Error IsNot Nothing Then
             ErrSty($"{vbCrLf}Tải bản cập nhật thất bại: {e.Error.Message}{vbCrLf}")
+        ElseIf Not IsFileSha256(FILE_SETUP_ADR, Pending.Sha256) Then
+            DelFileAdv(FILE_SETUP_ADR)
+            ErrSty($"{vbCrLf}Bộ cài tải về không khớp SHA-256, đã xóa và bỏ qua cập nhật.{vbCrLf}")
         Else
             _downloadSucceeded = True
             lblPercent.Text = "100%"
@@ -95,9 +117,10 @@ Public Class FrmUpdate
     ''' Dự phòng cho timer cũ: chỉ đóng form khi download đã hoàn tất thành công.
     ''' </summary>
     Private Sub TmrMain_Tick(sender As Object, e As EventArgs) Handles tmrMain.Tick
-        If _downloadSucceeded Then
+        ' Hủy tải khi không nhận thêm dữ liệu trong STALL_SECONDS giây
+        If (Now - _lastProgress).TotalSeconds > STALL_SECONDS Then
             tmrMain.StopAdv()
-            Close()
+            _wc.CancelAsync()
         End If
     End Sub
 

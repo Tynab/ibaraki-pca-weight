@@ -16,41 +16,19 @@ Imports Excel = Microsoft.Office.Interop.Excel
 Friend Module Common
 #Region "Helper"
     ''' <summary>
-    ''' Kiểm tra máy hiện tại có truy cập được mạng hay không.
-    ''' </summary>
-    ''' <returns>True nếu endpoint cơ bản phản hồi, ngược lại là False.</returns>
-    Private Function IsNetAvail() As Boolean
-        Try
-            Using objResp As WebResponse = WebRequest.Create(New Uri(My.Resources.link_base)).GetResponse()
-                Return True
-            End Using
-        Catch ex As Exception
-            Return False
-        End Try
-    End Function
-
-    ''' <summary>
     ''' Kiểm tra phiên bản trên server và mở form cập nhật khi có bản mới.
     ''' </summary>
     Private Sub ChkUpd()
         HdrSty("アップデートの確認...")
-        If Not IsNetAvail() Then
+        Dim info As UpdateInfo = Nothing
+        If Not TryGetUpdate(info) Then
             Return
         End If
 
-        Try
-            Using client As New WebClient()
-                Dim versionText As String = client.DownloadString(My.Resources.link_ver)
-                If Not versionText.Contains(My.Resources.app_ver) Then
-                    MsgBox($"「{My.Resources.app_true_name}」新しいバージョンが利用可能！", 262144, Title:="更新")
-                    Using frmUpd As New FrmUpdate()
-                        frmUpd.ShowDialog()
-                    End Using
-                End If
-            End Using
-        Catch ex As Exception
-            ErrSty($"{vbCrLf}Không thể kiểm tra bản cập nhật: {ex.Message}{vbCrLf}")
-        End Try
+        MsgBox($"「{My.Resources.app_true_name}」新しいバージョンが利用可能！", 262144, Title:="更新")
+        Using frmUpd As New FrmUpdate With {.Pending = info}
+            frmUpd.ShowDialog()
+        End Using
     End Sub
 
     ''' <summary>
